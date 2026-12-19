@@ -1,0 +1,53 @@
+name: build-apk
+
+# بناء رِواق من السورس الخاص جوه ريبو عام: الريبوهات العامة مالهاش دقايق محدودة،
+# والخاصة بتفشل فورًا (0 steps) لما الدقايق تخلص. السورس بيتسحب بـSRC_PAT.
+#
+# الـAPK بيطلع موقّع بمفتاح debug (مفيش مفاتيح في الريبو) — التوقيع الحقيقي بيحصل برّه،
+# وبعدين يمر على tools/publish_apk.sh في نفس الريبو قبل أي رفع.
+#
+# تشغيل يدوي بس: مفيش on: push، عشان مفيش فشل متكرر يزعّج.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: السورس من الريبو الخاص
+        uses: actions/checkout@v4
+        with:
+          repository: AbdoAlaa2025/riwaq-android
+          token: ${{ secrets.SRC_PAT }}
+          path: src
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: الحزم
+        working-directory: src
+        run: flutter pub get
+
+      - name: بناء APK
+        working-directory: src
+        run: flutter build apk --release
+
+      - name: بصمة الملف
+        working-directory: src
+        run: sha256sum build/app/outputs/flutter-apk/app-release.apk | tee sha256.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riwaq-apk
+          path: |
+            src/build/app/outputs/flutter-apk/app-release.apk
+            src/sha256.txt
+          if-no-files-found: error
