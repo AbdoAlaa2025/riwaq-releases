@@ -25,6 +25,8 @@ jobs:
     if: github.event.release.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      REL_TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       # الكود لازم يبقى موجود: السكربت نفسه بيتنفّذ من الشجرة.
       - uses: actions/checkout@v4
@@ -43,7 +45,6 @@ jobs:
       - name: تنزيل النسخة الجديدة والسابقة
         env:
           GH_TOKEN: ${{ github.token }}
-          REL_TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p apks
@@ -74,5 +75,4 @@ jobs:
           script: |
             # السكربت في ملف منفصل: الـrunner بينفّذ سطر سطر بـsh، فأي بلوك
             # متعدد السطور جوه الـyaml بيتكسر (حصل فعلًا في أول تشغيل).
-            REL_TAG="${{ github.event.release.tag_name || inputs.tag }}" \
-              bash tools/install_over_check.sh
+            bash tools/install_over_check.sh
