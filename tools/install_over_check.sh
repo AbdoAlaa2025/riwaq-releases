@@ -6,6 +6,12 @@
 set -euo pipefail
 
 PKG="${PKG:-app.riwaq.media}"
+# رقم الكود من التاج نفسه (v0.1.93-vc94 -> 94)، مش ثابت في الملف.
+EXPECTED_CODE="${EXPECTED_CODE:-$(printf '%s' "${REL_TAG:-}" | sed -nE 's/.*-vc([0-9]+)$/\1/p')}"
+if [ -z "$EXPECTED_CODE" ]; then
+  echo "::error::التاج ${REL_TAG:-<فاضي>} مفيهوش رقم build بصيغة -vc<code>"
+  exit 1
+fi
 
 echo "— تثبيت النسخة السابقة: $PREV_APK"
 adb install -r "$PREV_APK"
