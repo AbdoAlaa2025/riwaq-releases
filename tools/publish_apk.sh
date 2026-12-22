@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # publish_apk.sh — مسار النشر الوحيد المسموح.
 #
-#   LOG_URL=https://... TESTS_CMD="./gradlew :app:testReleaseUnitTest -PnoMinify" \
+#   RELEASE_NOTES_FILE=notes-ar.md LOG_URL=https://... TESTS_CMD="./gradlew :app:testReleaseUnitTest -PnoMinify" \
 #   BUILD_CMD="./gradlew :app:assembleRelease -PnoMinify" \
 #   tools/publish_apk.sh <ملف.apk> <tag> [owner/repo]
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 APK="${1:?استخدام: LOG_URL=... TESTS_CMD=... BUILD_CMD=... tools/publish_apk.sh <apk> <tag> [owner/repo]}"
 TAG="${2:?tag مطلوب}"
 REPO="${3:-${GITHUB_REPOSITORY:-}}"
-REGISTRY_URL="${REGISTRY_URL:-https://raw.githubusercontent.com/AbdoAlaa2025/release-registry/main/signing-fingerprints.json}"
+REGISTRY_URL="https://raw.githubusercontent.com/AbdoAlaa2025/release-registry/main/signing-fingerprints.json"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${GH_TOKEN:=${GITHUB_TOKEN:-}}"
 export GH_TOKEN GITHUB_TOKEN
@@ -25,11 +25,21 @@ command -v gh >/dev/null || { echo "gh مش موجود — محتاجه للرف
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
-echo "— فحص سكربتات البناء (تستات بتطبع rc وتكمّل)"
-python3 "$HERE/test_rc_scan.py" --root . || { echo "مرفوض: في سكربت بيكمّل بعد فشل تستات" >&2; exit 1; }
-
 echo "— السجل المركزي"
 curl -fsSL "$REGISTRY_URL" -o "$tmp/fp.json"
+
+# Snapshot the exact text to validate and send. Missing input is an empty body,
+# not a fallback to the tag or the JSON envelope from GitHub.
+if [ -n "${RELEASE_NOTES_FILE:-}" ]; then
+  cp -- "$RELEASE_NOTES_FILE" "$tmp/notes.md"
+else
+  : > "$tmp/notes.md"
+fi
+python3 "$HERE/signing_guard.py" --registry "$tmp/fp.json" --changelog-only \
+  --tag "$TAG" --release-body-file "$tmp/notes.md"
+
+echo "— فحص سكربتات البناء (تستات بتطبع rc وتكمّل)"
+python3 "$HERE/test_rc_scan.py" --root . || { echo "مرفوض: في سكربت بيكمّل بعد فشل تستات" >&2; exit 1; }
 
 echo "— فحص التوقيع والحزمة"
 PKG="$(python3 "$HERE/signing_guard.py" --apk "$APK" --registry "$tmp/fp.json" --check-only \
@@ -98,27 +108,21 @@ cat "$tmp/test-proof.json"
 
 echo "— الحارس بيتأكد من اللوج ومن الإثبات"
 python3 "$HERE/signing_guard.py" --apk "$APK" --registry "$tmp/fp.json" \
-        --proof "$tmp/test-proof.json" --repo "$REPO" --require-proof
+        --proof "$tmp/test-proof.json" --repo "$REPO" --require-proof \
+        --tag "$TAG" --release-body-file "$tmp/notes.md"
 
 echo "— الرفع"
-if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-  gh release create "$TAG" --repo "$REPO" --title "$TAG" --notes "release $TAG"
-fi
-gh release upload "$TAG" "$APK" "$tmp/test-proof.json" --repo "$REPO" --clobber
+# gh creates the release as a draft internally, uploads both files, then
+# publishes. Never create an empty public release or overwrite an existing one
+# on an ambiguous API failure.
+gh release create "$TAG" "$APK" "$tmp/test-proof.json" --repo "$REPO" \
+  --title "$TAG" --notes-file "$tmp/notes.md"
 
 echo "— التأكد إن الإصدار منشور مش draft"
-public=0
-for i in 1 2 3 4 5 6; do
-  d="$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft 2>/dev/null || echo unknown)"
-  if [ "$d" = "false" ]; then public=1; break; fi
-  echo "   المحاولة $i: isDraft=$d — بفتحه"
-  gh release edit "$TAG" --repo "$REPO" --draft=false >/dev/null 2>&1 || true
-  sleep 5
-done
-if [ "$public" != "1" ]; then
-  echo "::error::الإصدار $TAG لسه draft بعد الرفع — التحديث مش هيوصل للمستخدم." >&2
+[ "$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft)" = false ] || {
+  echo "::error::الإصدار لسه draft. راجع نتيجة البوابة قبل أي محاولة تانية." >&2
   exit 1
-fi
+}
 
 echo "— التأكد إن الـAPK قابل للتحميل"
 ASSET_JSON="$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[] | select(.name=="'"$(basename "$APK")"'") | "\(.id) \(.size) \(.url)"')"

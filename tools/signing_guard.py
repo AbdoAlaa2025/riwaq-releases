@@ -547,10 +547,35 @@ def verify_proof(proof_path,repo_expected,has_tests,token,mode='ci'):
     return errs,info
 
 
+def release_notes_error(args):
+    from changelog_guard import error_for
+    try:
+        if args.release_body_file:
+            with open(args.release_body_file, encoding='utf-8') as fh:
+                body = fh.read()
+        elif args.release_json:
+            with open(args.release_json, encoding='utf-8') as fh:
+                release = json.load(fh)
+            if release.get('tagName') != args.tag:
+                return 'اسم الإصدار المقروء مش نفس الاسم المطلوب.'
+            body = release.get('body')
+        elif args.feed_json:
+            with open(args.feed_json, encoding='utf-8') as fh:
+                feed = json.load(fh)
+            if args.tag != f"v{feed.get('versionName')}-vc{feed.get('versionCode')}":
+                return 'اسم الإصدار مش مطابق للنسخة في ملف التحديث.'
+            body = feed.get('notesAr')
+        else:
+            body = None
+    except (OSError, ValueError, AttributeError):
+        return 'مقدرتش أقرا وصف الإصدار. النشر اتوقف.'
+    return error_for(body if isinstance(body, str) else '', args.tag)
+
+
 def main():
     import argparse,json,sys,os
     ap=argparse.ArgumentParser()
-    ap.add_argument('--apk',required=True)
+    ap.add_argument('--apk')
     ap.add_argument('--registry',required=True,help='path or URL to signing-fingerprints.json')
     ap.add_argument('--preset',default=None,help='export_presets.cfg (اختياري) — يرفض أي مفتاح debug جواه')
     ap.add_argument('--proof',default=None,help='test-proof.json — إجباري قبل أي رفع')
@@ -560,12 +585,33 @@ def main():
     ap.add_argument('--run-id',type=int,default=None,help='مع --print-tests-count: يقرا لوج الـrun ويطبع عدد التستات')
     ap.add_argument('--log-url',default=None,help='مع --print-tests-count: يقرا لوج منشور ويطبع عدد التستات')
     ap.add_argument('--print-tests-count',action='store_true',help='يطبع عدد التستات من لوج الـrun')
+    ap.add_argument('--tag', default='')
+    notes = ap.add_mutually_exclusive_group()
+    notes.add_argument('--release-body-file', help='وصف النسخة اللي هيترفع زي ما هو')
+    notes.add_argument('--release-json', help='JSON من gh release view --json tagName,body')
+    ap.add_argument('--changelog-only', action='store_true', help='فحص الوصف قبل الرفع من غير قراءة APK')
+    notes.add_argument('--feed-json', help='فحص notesAr في ملف التحديث')
     a=ap.parse_args()
+    if (a.changelog_only or a.require_proof or a.release_body_file or a.release_json or a.feed_json) and not a.tag:
+        ap.error('--tag is required for release note checks')
+    if not a.changelog_only and not a.apk:
+        ap.error('--apk is required unless checking only release notes')
     if a.registry.startswith('http'):
         import urllib.request
         reg=json.loads(urllib.request.urlopen(a.registry,timeout=30).read())
     else:
         reg=json.load(open(a.registry,encoding='utf-8'))
+    # RIWAQ always enforces this on its publishing path. The registry policy
+    # also opts other release checks in; signature-only audits stay read-only.
+    if a.changelog_only or (a.require_proof and (reg.get('changelog_required') is True
+                                                 or a.release_body_file or a.release_json or a.feed_json)):
+        error = release_notes_error(a)
+        if error:
+            print(error, file=sys.stderr)
+            sys.exit(1)
+        if a.changelog_only:
+            print('changelog: OK')
+            sys.exit(0)
     apps=reg.get('apps',{})
     debug_certs=set(x.lower() for x in reg.get('_debug_certs',[]))
     pol=reg.get('_publish_policy') or {}

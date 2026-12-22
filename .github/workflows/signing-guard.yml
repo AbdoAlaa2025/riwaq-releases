@@ -100,6 +100,14 @@ jobs:
           [ $found -eq 0 ] && echo "مفيش ملف تحديث فيه اسم حزمة"
           true
 
+      - name: فحص وصف الإصدار
+        if: github.event_name == 'release' || inputs.tag != ''
+        run: |
+          set -euo pipefail
+          gh release view "$REL_TAG" --json tagName,body > /tmp/riwaq-release.json
+          python3 tools/signing_guard.py --registry /tmp/fp.json --changelog-only \
+            --tag "$REL_TAG" --release-json /tmp/riwaq-release.json
+
       - name: فحص إثبات التستات (لازم مربوط بـrun من GitHub)
         if: github.event_name == 'release' || inputs.tag != ''
         run: |
@@ -160,7 +168,8 @@ jobs:
           for f in "${files[@]}"; do
             echo "— $f"
             python3 tools/signing_guard.py --apk "$f" --registry /tmp/fp.json \
-              --proof /tmp/proof/test-proof.json --repo "${{ github.repository }}" --require-proof || rc=1
+              --proof /tmp/proof/test-proof.json --repo "${{ github.repository }}" --require-proof \
+              --tag "$REL_TAG" --release-json /tmp/riwaq-release.json || rc=1
           done
           exit $rc
 
@@ -254,14 +263,10 @@ jobs:
           exit $rc
 
       - name: إيقاف النشر لو الحارس رفض
-        # الرجوع لـdraft لوحده صامت: الإصدار يفضل في الريبو ومحدش يعرف إنه مش
-        # منشور. الخطوة دي بتكتب السبب في نفس الإصدار عشان اللي يشوفه يعرف.
         if: failure() && (github.event_name == 'release' || inputs.tag != '')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release edit "${{ env.REL_TAG }}" --draft
-          note=$'⚠️ **لم يُنشر:** حارس التوقيع/الإثبات رفض هذا الإصدار، فرجع draft تلقائيًا.\n\nالسبب في سجل التشغيل: '"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"$'\n\nمفيش حاجة تتنزّل من هنا لحد ما يتصلح.'
-          gh release edit "${{ env.REL_TAG }}" --notes "$note" || true
-          echo "::error::الإصدار ${{ env.REL_TAG }} رجع draft — مش منشور لحد ما يتصلح. السبب في سجل التشغيل."
+          gh release edit "$REL_TAG" --draft
+          echo "::error::الإصدار رجع draft. وصف الإصدار محفوظ؛ شوف سبب الرفض في سجل التشغيل."
