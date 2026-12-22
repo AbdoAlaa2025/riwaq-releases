@@ -8,8 +8,8 @@ on:
       tag:
         description: "تاج الإصدار اللي فيه الـAPK"
         required: true
-      asset:
-        description: "اسم الملف جوه الإصدار"
+      asset_id:
+        description: "معرّف الأصل (asset id) — draft releases مش ليها تاج بيتقرا بـgh"
         required: true
 
 permissions:
@@ -27,7 +27,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p apk
-          gh release download "${{ inputs.tag }}" --pattern "${{ inputs.asset }}" --dir apk --repo "$GITHUB_REPOSITORY"
+          # drafts have no readable tag for gh; the asset API works with the job token
+          curl -sSL -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/${{ inputs.asset_id }}" \
+            -o apk/app.apk
           ls -l apk
       - name: تفعيل KVM
         run: |
