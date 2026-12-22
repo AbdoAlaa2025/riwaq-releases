@@ -58,3 +58,65 @@ jobs:
             src/build/app/outputs/flutter-apk/app-release.apk
             src/sha256.txt
           if-no-files-found: error
+
+  # لقطة شاشة الدخول من محاكي: بناء x86_64 من نفس السورس (مش للفيد، للقطة بس)
+  # لأن الـAPK المنشور فيه محرك فلاتر لـarm بس، فمش بيقلع على محاكي x86_64.
+  splash-shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: السورس من الريبو الخاص
+        uses: actions/checkout@v4
+        with:
+          repository: AbdoAlaa2025/riwaq-android
+          token: ${{ secrets.SRC_PAT }}
+          path: src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: الحزم
+        working-directory: src
+        run: flutter pub get
+      - name: بناء x86_64 للقطة فقط
+        working-directory: src
+        run: flutter build apk --debug --target-platform android-x64
+      - name: تفعيل KVM
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: تركيب وتصوير شاشة الدخول
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -x
+            APK=src/build/app/outputs/flutter-apk/app-debug.apk
+            adb install -r "$APK" || exit 1
+            adb shell pm grant app.riwaq.media android.permission.POST_NOTIFICATIONS || true
+            adb shell am force-stop app.riwaq.media
+            sleep 2
+            adb shell am start -W -n app.riwaq.media/app.riwaq.media.MainActivity || true
+            adb shell dumpsys activity activities | grep -m2 -E "mResumedActivity" || true
+            adb exec-out screencap -p > splash-now.png
+            sleep 0.4
+            adb exec-out screencap -p > splash-400.png
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime|has died" | tail -10 || true
+            ls -l splash-*.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: splash-x64
+          path: splash-*.png
+          if-no-files-found: warn
