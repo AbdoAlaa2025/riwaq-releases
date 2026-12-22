@@ -74,4 +74,5 @@ jobs:
           script: |
             # السكربت في ملف منفصل: الـrunner بينفّذ سطر سطر بـsh، فأي بلوك
             # متعدد السطور جوه الـyaml بيتكسر (حصل فعلًا في أول تشغيل).
-            bash tools/install_over_check.sh
+            REL_TAG="${{ github.event.release.tag_name || inputs.tag }}" \
+              bash tools/install_over_check.sh
