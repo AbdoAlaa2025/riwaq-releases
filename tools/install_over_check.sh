@@ -50,20 +50,19 @@ fi
 echo "INSTALL-OVER OK: vc$EXPECTED_CODE على محاكي — مش جهاز المالك"
 
 # — لقطة شاشة الدخول من المحاكي على النسخة المنشورة نفسها —
-# (الوالد طلب صورة من جهاز/محاكي، مش رندر.) الشاشة بتفضل 1400 مللي ثانية،
-# فبنصوّر 3 مرات في أول ثانية ونحتفظ بالثلاثة؛ الاختيار بعدين بالعين.
+# الشاشة بتفضل 1400 مللي ثانية بس، فالتصوير لازم يبدأ لحظة ما النشاط يفتح:
+# am start -W بيرجع بعد ما النشاط يبقى في المقدمة (وطبعًا بعد ما الشاشة
+# الافتتاحية تكون ظهرت)، فبنصوّر فورًا وبعدها بـ400 مللي.
 adb shell am force-stop "$PKG" || true
 sleep 2
-START=$(date +%s%3N)
-# monkey is the launcher intent; am start -n failed on the emulator and the
-# shots came out as the home screen.
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/app.riwaq.media.MainActivity" 2>&1 | tee /tmp/am_start.txt || true
+echo "--- mResumedActivity ---"
+adb shell dumpsys activity activities 2>/dev/null | grep -m2 -E "mResumedActivity|ResumedActivity" || true
+adb exec-out screencap -p > splash-a.png || true
 sleep 0.4
-echo "focus: $(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true)"
-for TARGET in 120 320 520; do
-  NOW=$(date +%s%3N)
-  WAIT=$(( TARGET - (NOW - START) ))
-  if [ "$WAIT" -gt 0 ]; then sleep "$(awk "BEGIN{printf \"%.3f\", $WAIT/1000}")"; fi
-  adb exec-out screencap -p > "splash-$TARGET.png" || true
-  echo "splash-$TARGET.png $(stat -c%s "splash-$TARGET.png" 2>/dev/null || echo 0) bytes"
+adb exec-out screencap -p > splash-b.png || true
+for f in splash-a.png splash-b.png; do
+  echo "$f $(stat -c%s "$f" 2>/dev/null || echo 0) bytes"
 done
+# لو التطبيق مات، السبب في اللوج — مش تخمين.
+adb logcat -d 2>/dev/null | grep -iE "FATAL|AndroidRuntime|ActivityManager.*(died|crash)|Force finishing" | tail -20 || true
