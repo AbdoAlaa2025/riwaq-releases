@@ -76,3 +76,11 @@ jobs:
             # السكربت في ملف منفصل: الـrunner بينفّذ سطر سطر بـsh، فأي بلوك
             # متعدد السطور جوه الـyaml بيتكسر (حصل فعلًا في أول تشغيل).
             bash tools/install_over_check.sh
+
+      - name: رفع لقطات شاشة الدخول
+        if: env.SKIP_INSTALL_OVER != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: splash-screenshots
+          path: splash-*.png
+          if-no-files-found: warn
