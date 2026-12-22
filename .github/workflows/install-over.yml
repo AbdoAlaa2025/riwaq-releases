@@ -1,0 +1,94 @@
+name: install-over
+
+# يثبت النسخة الجديدة فوق اللي قبلها على محاكي، ويتأكد إنها تحديث مش تثبيت جديد.
+#
+# - بيشتغل على الإصدارات بس (release: published) — محاكي بطيء ومش محتاجينه على كل push.
+# - الفشل صريح: لو install -r رجّع أي كود غير صفر، أو versionCode مش اللي في الـtag،
+#   أو بقى فيه أكتر من حزمة واحدة على الجهاز — الجوب بيفشل بصوت عالي.
+# - المحاكي مش جهاز صاحب التطبيق: نجاحه يثبت إن الحزمة والتوقيع والكود متوافقين،
+#   ومش دليل على جهاز بعينه.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  install-over:
+    if: github.event.release.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: تفعيل KVM
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: تنزيل النسخة الجديدة والسابقة
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p apks
+          gh release download "$REL_TAG" --pattern '*.apk' --dir apks/new --repo "$GITHUB_REPOSITORY"
+          NEW_APK=$(ls apks/new/*.apk | head -1)
+          echo "NEW_APK=$NEW_APK" >> "$GITHUB_ENV"
+          # النسخة السابقة: أقرب إصدار منشور أقدم من اللي بيتبني دلوقتي.
+          PREV_TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" \
+            --jq "[.[] | select(.draft == false and .tag_name != \"$REL_TAG\")] | sort_by(.published_at) | .[-1].tag_name")
+          if [ -z "$PREV_TAG" ] || [ "$PREV_TAG" = "null" ]; then
+            echo "مفيش نسخة سابقة منشورة — التثبيت فوق القديم مالوش معنى في أول إصدار"
+            echo "SKIP_INSTALL_OVER=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "PREV_TAG=$PREV_TAG" >> "$GITHUB_ENV"
+          gh release download "$PREV_TAG" --pattern '*.apk' --dir apks/prev --repo "$GITHUB_REPOSITORY"
+          echo "PREV_APK=$(ls apks/prev/*.apk | head -1)" >> "$GITHUB_ENV"
+
+      - name: تثبيت القديم ثم الجديد فوقه
+        if: env.SKIP_INSTALL_OVER != '1'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            EXPECTED_CODE=$(echo "$REL_TAG" | sed -nE 's/.*-vc([0-9]+)$/\1/p')
+            if [ -z "$EXPECTED_CODE" ]; then
+              echo "::error::التاج $REL_TAG مفيهوش رقم build بصيغة -vc<code>"
+              exit 1
+            fi
+
+            echo "— تثبيت النسخة السابقة $PREV_TAG"
+            adb install -r "$PREV_APK"
+
+            echo "— تثبيت النسخة الجديدة $REL_TAG فوقها"
+            if ! adb install -r "$NEW_APK"; then
+              echo "::error::install -r فشل: النسخة الجديدة مش بتتثبت فوق القديمة (توقيع مختلف أو كود أقل)"
+              exit 1
+            fi
+
+            INSTALLED=$(adb shell dumpsys package app.riwaq.media | grep -m1 versionCode | tr -d '\r' | awk '{print $1}' | cut -d= -f2)
+            echo "versionCode على الجهاز: $INSTALLED — المتوقع: $EXPECTED_CODE"
+            if [ "$INSTALLED" != "$EXPECTED_CODE" ]; then
+              echo "::error::versionCode على الجهاز $INSTALLED مش $EXPECTED_CODE"
+              exit 1
+            fi
+
+            COUNT=$(adb shell pm list packages app.riwaq.media | grep -c '^package:app.riwaq.media$' || true)
+            if [ "$COUNT" != "1" ]; then
+              echo "::error::متوقع حزمة واحدة app.riwaq.media على الجهاز، اتلقى $COUNT"
+              exit 1
+            fi
+
+            echo "INSTALL-OVER OK: $PREV_TAG → $REL_TAG (vc$EXPECTED_CODE) على محاكي، مش جهاز المالك"
