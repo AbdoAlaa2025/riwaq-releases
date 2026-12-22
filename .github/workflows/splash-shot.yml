@@ -1,0 +1,65 @@
+name: splash-shot
+
+# لقطة شاشة الدخول من محاكي على APK جاهز (من إصدار draft مثلاً).
+# الملف مش بيتنشر ومش بيروح الفيد؛ الجوب بيصوّر وبس.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "تاج الإصدار اللي فيه الـAPK"
+        required: true
+      asset:
+        description: "اسم الملف جوه الإصدار"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: تنزيل الـAPK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          gh release download "${{ inputs.tag }}" --pattern "${{ inputs.asset }}" --dir apk --repo "$GITHUB_REPOSITORY"
+          ls -l apk
+      - name: تفعيل KVM
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: تركيب وتصوير
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -x
+            APK=$(ls apk/*.apk | head -1)
+            adb install -r "$APK" || exit 1
+            adb shell pm grant app.riwaq.media android.permission.POST_NOTIFICATIONS || true
+            adb shell am force-stop app.riwaq.media
+            sleep 2
+            adb shell am start -W -n app.riwaq.media/app.riwaq.media.MainActivity || true
+            adb shell dumpsys activity activities | grep -m2 mResumedActivity || true
+            adb exec-out screencap -p > splash-now.png
+            sleep 0.5
+            adb exec-out screencap -p > splash-late.png
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime|has died" | tail -10 || true
+            ls -l splash-*.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: splash-shot
+          path: splash-*.png
+          if-no-files-found: warn
