@@ -11,6 +11,11 @@ name: install-over
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "تاج الإصدار اللي يتفحص (مثال v0.1.93-vc94)"
+        required: true
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ jobs:
       - name: تنزيل النسخة الجديدة والسابقة
         env:
           GH_TOKEN: ${{ github.token }}
-          REL_TAG: ${{ github.event.release.tag_name }}
+          REL_TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p apks
@@ -62,33 +67,6 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            set -euo pipefail
-            EXPECTED_CODE=$(echo "$REL_TAG" | sed -nE 's/.*-vc([0-9]+)$/\1/p')
-            if [ -z "$EXPECTED_CODE" ]; then
-              echo "::error::التاج $REL_TAG مفيهوش رقم build بصيغة -vc<code>"
-              exit 1
-            fi
-
-            echo "— تثبيت النسخة السابقة $PREV_TAG"
-            adb install -r "$PREV_APK"
-
-            echo "— تثبيت النسخة الجديدة $REL_TAG فوقها"
-            if ! adb install -r "$NEW_APK"; then
-              echo "::error::install -r فشل: النسخة الجديدة مش بتتثبت فوق القديمة (توقيع مختلف أو كود أقل)"
-              exit 1
-            fi
-
-            INSTALLED=$(adb shell dumpsys package app.riwaq.media | grep -m1 versionCode | tr -d '\r' | awk '{print $1}' | cut -d= -f2)
-            echo "versionCode على الجهاز: $INSTALLED — المتوقع: $EXPECTED_CODE"
-            if [ "$INSTALLED" != "$EXPECTED_CODE" ]; then
-              echo "::error::versionCode على الجهاز $INSTALLED مش $EXPECTED_CODE"
-              exit 1
-            fi
-
-            COUNT=$(adb shell pm list packages app.riwaq.media | grep -c '^package:app.riwaq.media$' || true)
-            if [ "$COUNT" != "1" ]; then
-              echo "::error::متوقع حزمة واحدة app.riwaq.media على الجهاز، اتلقى $COUNT"
-              exit 1
-            fi
-
-            echo "INSTALL-OVER OK: $PREV_TAG → $REL_TAG (vc$EXPECTED_CODE) على محاكي، مش جهاز المالك"
+            # السكربت في ملف منفصل: الـrunner بينفّذ سطر سطر بـsh، فأي بلوك
+            # متعدد السطور جوه الـyaml بيتكسر (حصل فعلًا في أول تشغيل).
+            bash tools/install_over_check.sh
