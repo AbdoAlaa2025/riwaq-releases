@@ -55,8 +55,12 @@ echo "INSTALL-OVER OK: vc$EXPECTED_CODE على محاكي — مش جهاز ال
 adb shell am force-stop "$PKG" || true
 sleep 2
 START=$(date +%s%3N)
-adb shell am start -n "$PKG/.MainActivity" >/dev/null || true
-for TARGET in 300 700 1100; do
+# monkey is the launcher intent; am start -n failed on the emulator and the
+# shots came out as the home screen.
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+sleep 0.4
+echo "focus: $(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true)"
+for TARGET in 120 320 520; do
   NOW=$(date +%s%3N)
   WAIT=$(( TARGET - (NOW - START) ))
   if [ "$WAIT" -gt 0 ]; then sleep "$(awk "BEGIN{printf \"%.3f\", $WAIT/1000}")"; fi
