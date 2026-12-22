@@ -48,3 +48,18 @@ if [ "$COUNT" != "1" ]; then
 fi
 
 echo "INSTALL-OVER OK: vc$EXPECTED_CODE على محاكي — مش جهاز المالك"
+
+# — لقطة شاشة الدخول من المحاكي على النسخة المنشورة نفسها —
+# (الوالد طلب صورة من جهاز/محاكي، مش رندر.) الشاشة بتفضل 1400 مللي ثانية،
+# فبنصوّر 3 مرات في أول ثانية ونحتفظ بالثلاثة؛ الاختيار بعدين بالعين.
+adb shell am force-stop "$PKG" || true
+sleep 2
+START=$(date +%s%3N)
+adb shell am start -n "$PKG/.MainActivity" >/dev/null || true
+for TARGET in 300 700 1100; do
+  NOW=$(date +%s%3N)
+  WAIT=$(( TARGET - (NOW - START) ))
+  if [ "$WAIT" -gt 0 ]; then sleep "$(awk "BEGIN{printf \"%.3f\", $WAIT/1000}")"; fi
+  adb exec-out screencap -p > "splash-$TARGET.png" || true
+  echo "splash-$TARGET.png $(stat -c%s "splash-$TARGET.png" 2>/dev/null || echo 0) bytes"
+done
