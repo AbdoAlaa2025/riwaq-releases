@@ -16,6 +16,10 @@ fi
 echo "— تثبيت النسخة السابقة: $PREV_APK"
 adb install -r "$PREV_APK"
 
+# وقت أول تثبيت على الجهاز: لو اتغيّر بعد الترقية يبقى ده تثبيت جديد، مش تحديث.
+FIRST_INSTALL_BEFORE=$(adb shell dumpsys package "$PKG" | grep -m1 firstInstallTime | tr -d '\r')
+echo "firstInstallTime قبل: $FIRST_INSTALL_BEFORE"
+
 echo "— تثبيت النسخة الجديدة فوقها: $NEW_APK"
 if ! adb install -r "$NEW_APK"; then
   echo "::error::install -r فشل: النسخة الجديدة مش بتتثبت فوق القديمة (توقيع مختلف أو كود أقل)"
@@ -26,6 +30,13 @@ INSTALLED=$(adb shell dumpsys package "$PKG" | grep -m1 versionCode | tr -d '\r'
 echo "versionCode على الجهاز: $INSTALLED — المتوقع: $EXPECTED_CODE"
 if [ "$INSTALLED" != "$EXPECTED_CODE" ]; then
   echo "::error::versionCode على الجهاز $INSTALLED مش $EXPECTED_CODE"
+  exit 1
+fi
+
+FIRST_INSTALL_AFTER=$(adb shell dumpsys package "$PKG" | grep -m1 firstInstallTime | tr -d '\r')
+echo "firstInstallTime بعد: $FIRST_INSTALL_AFTER"
+if [ -z "$FIRST_INSTALL_BEFORE" ] || [ "$FIRST_INSTALL_BEFORE" != "$FIRST_INSTALL_AFTER" ]; then
+  echo "::error::firstInstallTime اتغير أو مش موجود: ده تثبيت جديد مش تحديث فوق نسخة موجودة"
   exit 1
 fi
 
