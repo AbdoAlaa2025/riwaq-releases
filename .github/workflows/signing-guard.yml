@@ -261,6 +261,18 @@ jobs:
           fi
           exit $rc
 
+      - name: فحص إن مسار الفشل مش بيمسح وصف الإصدار
+        # قاعدة: الفشل بيرجّع الإصدار draft وبس. الوصف العربي اللي اتكتب بالإيد
+        # لازم يفضل زي ما هو، عشان إعادة النشر ما تحتاجش إعادة كتابته.
+        run: |
+          set -euo pipefail
+          bad=$(grep -n -- '--notes' .github/workflows/signing-guard.yml | grep 'release edit' | grep -v 'grep ' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::مسار الفشل بيكتب وصف الإصدار ($bad) — الوصف العربي بيتضيّع"
+            exit 1
+          fi
+          echo "مسار الفشل بيرجّع draft وبس؛ الوصف ما بيلمسوش"
+
       - name: إيقاف النشر لو الحارس رفض
         if: failure() && (github.event_name == 'release' || inputs.tag != '')
         env:
