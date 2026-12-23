@@ -35,8 +35,7 @@ if [ -n "${RELEASE_NOTES_FILE:-}" ]; then
 else
   : > "$tmp/notes.md"
 fi
-python3 "$HERE/signing_guard.py" --registry "$tmp/fp.json" --changelog-only \
-  --tag "$TAG" --release-body-file "$tmp/notes.md"
+bash "$HERE/notes_gate.sh" --file "$tmp/notes.md" --tag "$TAG"
 
 echo "— فحص سكربتات البناء (تستات بتطبع rc وتكمّل)"
 python3 "$HERE/test_rc_scan.py" --root . || { echo "مرفوض: في سكربت بيكمّل بعد فشل تستات" >&2; exit 1; }
@@ -108,8 +107,7 @@ cat "$tmp/test-proof.json"
 
 echo "— الحارس بيتأكد من اللوج ومن الإثبات"
 python3 "$HERE/signing_guard.py" --apk "$APK" --registry "$tmp/fp.json" \
-        --proof "$tmp/test-proof.json" --repo "$REPO" --require-proof \
-        --tag "$TAG" --release-body-file "$tmp/notes.md"
+        --proof "$tmp/test-proof.json" --repo "$REPO" --require-proof
 
 echo "— الرفع"
 # gh creates the release as a draft internally, uploads both files, then

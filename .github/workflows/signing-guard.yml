@@ -100,13 +100,13 @@ jobs:
           [ $found -eq 0 ] && echo "مفيش ملف تحديث فيه اسم حزمة"
           true
 
-      - name: فحص وصف الإصدار
+      - name: فحص وصف الإصدار (البوابة الموحّدة من release-registry)
         if: github.event_name == 'release' || inputs.tag != ''
         run: |
           set -euo pipefail
-          gh release view "$REL_TAG" --json tagName,body > /tmp/riwaq-release.json
-          python3 tools/signing_guard.py --registry /tmp/fp.json --changelog-only \
-            --tag "$REL_TAG" --release-json /tmp/riwaq-release.json
+          gh release view "$REL_TAG" --json body -q .body > /tmp/release-body.md
+          bash tools/notes_gate.sh --self-test
+          bash tools/notes_gate.sh --file /tmp/release-body.md --tag "$REL_TAG"
 
       - name: فحص إثبات التستات (لازم مربوط بـrun من GitHub)
         if: github.event_name == 'release' || inputs.tag != ''
@@ -168,8 +168,7 @@ jobs:
           for f in "${files[@]}"; do
             echo "— $f"
             python3 tools/signing_guard.py --apk "$f" --registry /tmp/fp.json \
-              --proof /tmp/proof/test-proof.json --repo "${{ github.repository }}" --require-proof \
-              --tag "$REL_TAG" --release-json /tmp/riwaq-release.json || rc=1
+              --proof /tmp/proof/test-proof.json --repo "${{ github.repository }}" --require-proof || rc=1
           done
           exit $rc
 
